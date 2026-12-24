@@ -6,9 +6,9 @@ import ModelPicker from './components/ModelPicker'
 import SettingsPage from './components/SettingsPage'
 import Sidebar from './components/Sidebar'
 import { useEngine } from './hooks'
-import { splitThinking, toRequest } from './lib/chat'
+import { fitToContext, replyReserve, splitThinking, toRequest } from './lib/chat'
 import { speak, stopSpeaking } from './lib/media'
-import { DEFAULT_MAX_TOKENS, findModel } from './lib/models'
+import { findModel, maxTokensFor, UNLIMITED_TOKENS } from './lib/models'
 import { clearChats, listChats, loadSettings, putChat, removeChat, saveSettings } from './lib/storage'
 import type { Attachment, Chat, Message, Settings } from './types'
 import './App.css'
@@ -83,7 +83,7 @@ export default function App() {
     stopSpeaking()
     if (speakingId === m.id) return setSpeakingId('')
     const done = () => setSpeakingId((current) => (current === m.id ? '' : current))
-    setSpeakingId(speak(splitThinking(m.text).answer, settings.voiceURI, done) ? m.id : '')
+    setSpeakingId(speak(splitThinking(m.text, m.model).answer, settings.voiceURI, done) ? m.id : '')
   }
 
   /** Streams a reply to `history` (which ends with a user message) into the given chat. */
@@ -103,24 +103,44 @@ export default function App() {
     setReply({})
     persist(chatId)
 
-    let turns = history
+    const maxTokens = maxTokensFor(settings.maxTokens[model.id], model.contextSize)
     try {
-      for (;;) {
+      // Only the request is trimmed; the saved chat keeps every message.
+      const reserve = replyReserve(maxTokens, model.contextSize)
+      const countTokens = async (text: string) => (await engine.tokenize(text)).length
+      let turns = await fitToContext(history, settings.systemPrompt, model, reserve, countTokens)
+      while (!stopRef.current) {
         try {
           const chunks = await engine.chat.completions.create({
             messages: toRequest(turns, settings.systemPrompt, model),
             stream: true,
             temperature: 0.7,
-            max_tokens: settings.maxTokens[model.id] ?? DEFAULT_MAX_TOKENS,
+            max_tokens: maxTokens === UNLIMITED_TOKENS ? undefined : maxTokens,
+            stream_options: { include_usage: true },
           })
+          let cutOff = false
           for await (const chunk of chunks) {
+            // The last chunk carries only the statistics.
+            const usage = chunk.usage
+            if (usage) {
+              const stats = {
+                promptTokens: usage.prompt_tokens,
+                replyTokens: usage.completion_tokens,
+                totalTokens: usage.total_tokens,
+                tokensPerSecond: usage.extra.decode_tokens_per_s,
+                seconds: usage.extra.e2e_latency_s,
+              }
+              const hitLimit = maxTokens !== UNLIMITED_TOKENS && usage.completion_tokens >= maxTokens
+              const note = hitLimit ? 'Stopped at the max tokens limit.' : 'Stopped: the context window is full.'
+              setReply({ stats, ...(cutOff && { note }) })
+            }
             const choice = chunk.choices[0]
             if (choice?.delta?.content) setReply({ text: reply.text + choice.delta.content })
-            if (choice?.finish_reason === 'length') setReply({ note: 'Stopped at the token limit.' })
+            if (choice?.finish_reason === 'length') cutOff = true
           }
           break
         } catch (err) {
-          // Long chats overflow the context window: drop the oldest turn and retry.
+          // Token counts are partly estimated: if the prompt still overflows, drop another turn.
           const nextTurn = turns.findIndex((m, i) => i > 0 && m.role === 'user')
           if (!/context window/i.test(String(err)) || nextTurn < 0 || reply.text || stopRef.current) throw err
           turns = turns.slice(nextTurn)
@@ -128,7 +148,7 @@ export default function App() {
       }
       if (settings.autoSpeak && !stopRef.current) {
         const done = () => setSpeakingId((current) => (current === reply.id ? '' : current))
-        if (speak(splitThinking(reply.text).answer, settings.voiceURI, done)) setSpeakingId(reply.id)
+        if (speak(splitThinking(reply.text, reply.model).answer, settings.voiceURI, done)) setSpeakingId(reply.id)
       }
     } catch (err) {
       setReply({ note: `Error: ${String(err)}` })

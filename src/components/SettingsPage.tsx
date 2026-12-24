@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Trash2 } from 'lucide-react'
 import { deleteModelAllInfoInCache } from '@mlc-ai/web-llm'
-import { DEFAULT_MAX_TOKENS, findModel } from '../lib/models'
+import { findModel, maxTokensFor, UNLIMITED_TOKENS } from '../lib/models'
 import { localVoices } from '../lib/media'
 import { DEFAULT_SETTINGS } from '../lib/storage'
 import type { Settings, Theme } from '../types'
@@ -51,8 +51,11 @@ export default function SettingsPage(props: Props) {
     }
   }
 
-  const setMaxTokens = (id: string, value: number, limit: number) =>
-    update({ maxTokens: { ...settings.maxTokens, [id]: Math.min(Math.max(Math.round(value), 16), limit) } })
+  const setMaxTokens = (id: string, input: HTMLInputElement, limit: number) => {
+    const value = maxTokensFor(Number(input.value), limit)
+    input.value = String(value) // show what was actually applied
+    update({ maxTokens: { ...settings.maxTokens, [id]: value } })
+  }
 
   return (
     <div className="settings">
@@ -106,22 +109,26 @@ export default function SettingsPage(props: Props) {
         <section>
           <h3>Downloaded models</h3>
           <p className="note">{usage}</p>
+          <p className="note">Max tokens limits the length of each reply. -1 uses the full context window.</p>
           {!cached.size && <p className="note">No models downloaded yet.</p>}
           {[...cached].sort().map((id) => {
             const limit = findModel(id)?.contextSize ?? 4096
             return (
               <div className="model-row" key={id}>
-                <span>{id}{id === activeId && <span className="badge ready">Loaded</span>}</span>
+                <span>
+                  {id}
+                  {id === activeId && <span className="badge ready">Loaded</span>}
+                  <small>Context window: {limit.toLocaleString()} tokens</small>
+                </span>
                 <label>
                   Max tokens
                   <input
                     type="number"
-                    min={16}
+                    min={UNLIMITED_TOKENS}
                     max={limit}
-                    step={64}
-                    key={settings.maxTokens[id]}
-                    defaultValue={settings.maxTokens[id] ?? DEFAULT_MAX_TOKENS}
-                    onBlur={(e) => setMaxTokens(id, Number(e.target.value) || DEFAULT_MAX_TOKENS, limit)}
+                    defaultValue={maxTokensFor(settings.maxTokens[id], limit)}
+                    onBlur={(e) => setMaxTokens(id, e.target, limit)}
+                    onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
                   />
                 </label>
                 <button className="icon" onClick={() => void remove(id)} disabled={busy || removing !== ''} title="Remove model">

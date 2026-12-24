@@ -1,6 +1,12 @@
 import { hasModelInCache, ModelType, prebuiltAppConfig, type ModelRecord } from '@mlc-ai/web-llm'
 
-export const DEFAULT_MAX_TOKENS = 1024
+/** No reply limit: generation can use whatever is left of the context window. */
+export const UNLIMITED_TOKENS = -1
+
+/** A saved max-tokens value, never larger than what the model's context window holds. */
+export function maxTokensFor(saved: number | undefined, contextSize: number) {
+  return saved && saved > 0 ? Math.min(Math.round(saved), contextSize) : UNLIMITED_TOKENS
+}
 
 export interface ModelInfo {
   id: string

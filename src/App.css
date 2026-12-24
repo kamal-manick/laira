@@ -72,6 +72,10 @@ main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction:
 .actions button { display: grid; padding: 5px; border-radius: 6px; }
 .actions button:hover { background: var(--hover); }
 .actions small { margin-left: 8px; }
+.code-block { position: relative; }
+.code-block pre { padding-right: 44px; }
+.code-block > button { position: absolute; top: 6px; right: 6px; display: grid; padding: 5px; border-radius: 6px; color: var(--muted); background: var(--raised); border: 1px solid var(--border); }
+.code-block > button:hover { color: var(--text); }
 
 /* Composer */
 .dock { width: min(792px, 100%); margin: 0 auto; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 6px; }
@@ -120,6 +124,7 @@ main { flex: 1; min-width: 0; position: relative; display: flex; flex-direction:
 .model-row { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .model-row > span { flex: 1; min-width: 220px; overflow-wrap: anywhere; font-size: 0.88rem; }
 .model-row .badge { margin-left: 8px; }
+.model-row small { display: block; color: var(--muted); }
 .model-row label { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--muted); }
 .model-row input { width: 90px; color: var(--text); }
 .danger { color: var(--danger); border: 1px solid var(--danger) !important; border-radius: 8px; padding: 6px 14px; }
